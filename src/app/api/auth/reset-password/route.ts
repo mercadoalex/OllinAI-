@@ -41,9 +41,13 @@ export async function POST(request: NextRequest) {
 
     if (token) {
       // TODO: Send email via SES/Resend/SendGrid
-      // For now, log the reset link (remove in production)
-      const resetUrl = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/forgot-password?token=${token}`;
-      console.log(`[Password Reset] Token generated for ${email}: ${resetUrl}`);
+      if (process.env.NODE_ENV === "production") {
+        // A reset link is a credential. Never write it to production logs.
+        console.warn("[Password Reset] Requested, but email delivery is not configured; no link was sent.");
+      } else {
+        const resetUrl = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/forgot-password?token=${token}`;
+        console.log(`[Password Reset] Dev only. Token generated for ${email}: ${resetUrl}`);
+      }
     }
 
     // Always return success to avoid email enumeration

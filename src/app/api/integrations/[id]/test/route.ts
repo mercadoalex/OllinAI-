@@ -112,7 +112,7 @@ async function runConnectivityTest(
 
   try {
     // Validate integration has required configuration
-    if (!entityData.secretKeyHash) {
+    if (!entityData.secretKeyEnc && !entityData.secretKeyHash) {
       return {
         success: false,
         error: "Integration is missing a secret key. Please rotate the key and try again.",

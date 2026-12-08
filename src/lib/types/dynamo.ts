@@ -194,7 +194,10 @@ export interface IntegrationConfigItem extends ConfigItem {
     integrationId: string;
     name: string;
     type: string;
-    secretKeyHash: string;
+    /** AES-256-GCM envelope of the signing secret (see lib/security/secret-box.ts). */
+    secretKeyEnc?: string;
+    /** Legacy: the plaintext signing secret, despite the name. Replaced by secretKeyEnc. */
+    secretKeyHash?: string;
     createdAt: string;
     updatedAt: string;
     lastUsedAt?: string;
