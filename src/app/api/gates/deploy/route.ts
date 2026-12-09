@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { evaluateGate, GateRequest } from "@/lib/gates/gate-logic";
+import { withAuthorization } from "@/lib/middleware/authorize";
 
 // ─── Handlers ──────────────────────────────────────────────────────────────────
 
@@ -17,6 +18,14 @@ import { evaluateGate, GateRequest } from "@/lib/gates/gate-logic";
  * POST /api/gates/deploy — Evaluate deployment gate
  */
 export async function POST(request: NextRequest) {
+  const authResult = await withAuthorization(request, {
+    resource: "deployment_event",
+    permission: "create",
+  });
+  if (authResult instanceof NextResponse) {
+    return authResult;
+  }
+
   try {
     const body = await request.json();
 

@@ -9,7 +9,8 @@
  * Requirements: 19.1, 19.2, 19.4
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { guardStubRoute, stubJson } from "@/lib/features/stub-routes";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -104,7 +105,13 @@ async function validateConnectivity(
 /**
  * GET /api/settings/residency — Get current data residency configuration
  */
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "residency", {
+    resource: "settings",
+    permission: "read",
+  });
+  if (blocked) return blocked;
+
   // In production: read from DynamoDB ollinai-data-residency table
   // Gate behind Enterprise tier check
 
@@ -117,20 +124,26 @@ export async function GET(_request: NextRequest) {
     status: "pending_validation",
   };
 
-  return NextResponse.json(config);
+  return stubJson(config);
 }
 
 /**
  * PUT /api/settings/residency — Update data residency configuration
  */
 export async function PUT(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "residency", {
+    resource: "settings",
+    permission: "update",
+  });
+  if (blocked) return blocked;
+
   try {
     const body = await request.json();
 
     // Validate input
     const validation = validateResidencyConfig(body);
     if (!validation.valid) {
-      return NextResponse.json(
+      return stubJson(
         { error: "Invalid configuration", details: validation.errors },
         { status: 400 }
       );
@@ -147,7 +160,7 @@ export async function PUT(request: NextRequest) {
     const connectivityResult = await validateConnectivity(updateRequest);
 
     if (!connectivityResult.success) {
-      return NextResponse.json(
+      return stubJson(
         {
           error: "Connectivity validation failed",
           details: connectivityResult.error,
@@ -168,13 +181,13 @@ export async function PUT(request: NextRequest) {
       status: "active",
     };
 
-    return NextResponse.json({
+    return stubJson({
       ...config,
       validationDurationMs: connectivityResult.durationMs,
       message: "Data residency configured and validated successfully",
     });
   } catch {
-    return NextResponse.json(
+    return stubJson(
       { error: "Invalid request body" },
       { status: 400 }
     );
@@ -184,10 +197,16 @@ export async function PUT(request: NextRequest) {
 /**
  * DELETE /api/settings/residency — Disable data residency
  */
-export async function DELETE(_request: NextRequest) {
+export async function DELETE(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "residency", {
+    resource: "settings",
+    permission: "update",
+  });
+  if (blocked) return blocked;
+
   // In production: update DynamoDB record to set enabled=false
 
-  return NextResponse.json({
+  return stubJson({
     enabled: false,
     status: "pending_validation",
     message: "Data residency disabled. Telemetry will route to Collector API.",

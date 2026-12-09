@@ -8,7 +8,8 @@
  * Requirements: 16.1, 16.2, 16.3, 16.4, 16.7
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { guardStubRoute, stubJson } from "@/lib/features/stub-routes";
 import { detectAnomalies, generateRootCauseRanking } from "@/lib/predictions/prediction-logic";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -45,6 +46,12 @@ interface RootCauseAnalysis {
  * GET /api/predictions — List predictions for deployments
  */
 export async function GET(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "predictions", {
+    resource: "metrics",
+    permission: "read",
+  });
+  if (blocked) return blocked;
+
   const serviceId = request.nextUrl.searchParams.get("serviceId");
   const limit = Math.min(
     100,
@@ -65,7 +72,7 @@ export async function GET(request: NextRequest) {
     },
   ];
 
-  return NextResponse.json({
+  return stubJson({
     data: predictions.slice(0, limit),
     pagination: {
       totalCount: predictions.length,
@@ -80,12 +87,18 @@ export async function GET(request: NextRequest) {
  * POST /api/predictions — Trigger prediction for a specific deployment
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "predictions", {
+    resource: "metrics",
+    permission: "read",
+  });
+  if (blocked) return blocked;
+
   try {
     const body = await request.json();
     const { eventId, serviceId } = body;
 
     if (!eventId || !serviceId) {
-      return NextResponse.json(
+      return stubJson(
         { error: "eventId and serviceId are required" },
         { status: 400 }
       );
@@ -122,9 +135,9 @@ export async function POST(request: NextRequest) {
       timestamp: new Date().toISOString(),
     };
 
-    return NextResponse.json(prediction, { status: 200 });
+    return stubJson(prediction, { status: 200 });
   } catch {
-    return NextResponse.json(
+    return stubJson(
       { error: "Invalid request body" },
       { status: 400 }
     );
