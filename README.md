@@ -101,6 +101,8 @@ OllinAI maps detections to the [OWASP Top 10 CI/CD Security Risks](https://owasp
 
 ---
 
+> **Status note:** the rules, rule bundles, predictions and data residency API routes are not implemented yet and return HTTP 501. `/api/gates/deploy` evaluates real logic but takes caller-supplied scores and requires authentication. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4c-feature-status-and-stub-routes).
+
 ## Getting Started
 
 ```bash

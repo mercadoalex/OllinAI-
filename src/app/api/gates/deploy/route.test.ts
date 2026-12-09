@@ -1,4 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+
+vi.mock("@/lib/middleware/authorize", () => ({
+  withAuthorization: vi.fn(),
+}));
+
+import { withAuthorization } from "@/lib/middleware/authorize";
+import { POST } from "./route";
 import {
   combineScores,
   makeGateDecision,
@@ -133,5 +141,52 @@ describe("Deployment Gate API", () => {
       expect(result.evaluatedAt).toBeTruthy();
       expect(new Date(result.evaluatedAt).getTime()).not.toBeNaN();
     });
+  });
+});
+
+describe("POST /api/gates/deploy route", () => {
+  const mockAuth = vi.mocked(withAuthorization);
+  const valid = { serviceId: "s", eventId: "e", predictionScore: 0.2, riskScore: 0.2 };
+  const call = (body: unknown) =>
+    POST(
+      new NextRequest(new URL("http://localhost:3000/api/gates/deploy"), {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+  beforeEach(() => {
+    mockAuth.mockReset();
+    mockAuth.mockResolvedValue({
+      session: { userId: "u", tenantId: "t", role: "tenant_admin", teamIds: [], expiresAt: new Date(Date.now() + 3600000) },
+    } as never);
+  });
+
+  it("returns 401 without a session and does not evaluate", async () => {
+    mockAuth.mockResolvedValue(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
+    const res = await call(valid);
+    expect(res.status).toBe(401);
+    expect((await res.json()).decision).toBeUndefined();
+  });
+
+  it("returns 403 for a viewer", async () => {
+    mockAuth.mockResolvedValue(NextResponse.json({ error: "Forbidden" }, { status: 403 }));
+    expect((await call(valid)).status).toBe(403);
+  });
+
+  it("returns 200 with a decision for an admin and checks deployment_event:create", async () => {
+    const res = await call(valid);
+    expect(res.status).toBe(200);
+    expect((await res.json()).decision).toBe("proceed");
+    expect(mockAuth).toHaveBeenCalledWith(expect.anything(), {
+      resource: "deployment_event",
+      permission: "create",
+    });
+  });
+
+  it("keeps validation for missing ids and non-numeric scores", async () => {
+    expect((await call({ predictionScore: 0.1, riskScore: 0.1 })).status).toBe(400);
+    expect((await call({ ...valid, riskScore: "x" })).status).toBe(400);
   });
 });

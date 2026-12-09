@@ -7,7 +7,8 @@
  * Requirements: 18.3, 18.4
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { guardStubRoute, stubJson } from "@/lib/features/stub-routes";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -149,6 +150,12 @@ function validateRule(rule: unknown): { valid: boolean; errors: string[] } {
  * GET /api/rules — List rules (includes baseline + custom)
  */
 export async function GET(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "rules", {
+    resource: "settings",
+    permission: "read",
+  });
+  if (blocked) return blocked;
+
   const includeBaseline = request.nextUrl.searchParams.get("includeBaseline") !== "false";
 
   // In production: query tenant-specific rules from DynamoDB
@@ -158,7 +165,7 @@ export async function GET(request: NextRequest) {
     ? [...BASELINE_RULES, ...customRules]
     : customRules;
 
-  return NextResponse.json({
+  return stubJson({
     data: rules,
     pagination: {
       totalCount: rules.length,
@@ -175,12 +182,18 @@ export async function GET(request: NextRequest) {
  * POST /api/rules — Create a custom rule
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "rules", {
+    resource: "settings",
+    permission: "create",
+  });
+  if (blocked) return blocked;
+
   try {
     const body = await request.json();
     const validation = validateRule(body);
 
     if (!validation.valid) {
-      return NextResponse.json(
+      return stubJson(
         { error: "Invalid rule", details: validation.errors },
         { status: 400 }
       );
@@ -189,7 +202,7 @@ export async function POST(request: NextRequest) {
     // In production: persist to DynamoDB, trigger bundle rebuild
     const rule = body as DetectionRule;
 
-    return NextResponse.json(
+    return stubJson(
       {
         id: rule.id,
         status: "created",
@@ -198,7 +211,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch {
-    return NextResponse.json(
+    return stubJson(
       { error: "Invalid JSON body" },
       { status: 400 }
     );

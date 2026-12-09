@@ -6,7 +6,8 @@
  * Requirements: 18.3, 18.4
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { guardStubRoute, stubJson } from "@/lib/features/stub-routes";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -28,6 +29,12 @@ interface RuleBundleRecord {
  * GET /api/rules/bundles — List bundles for the tenant
  */
 export async function GET(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "bundles", {
+    resource: "settings",
+    permission: "read",
+  });
+  if (blocked) return blocked;
+
   const status = request.nextUrl.searchParams.get("status") || "active";
 
   // In production: query DynamoDB ollinai-rule-bundles table
@@ -47,7 +54,7 @@ export async function GET(request: NextRequest) {
 
   const filtered = bundles.filter((b) => b.status === status);
 
-  return NextResponse.json({
+  return stubJson({
     data: filtered,
     pagination: {
       totalCount: filtered.length,
@@ -62,12 +69,18 @@ export async function GET(request: NextRequest) {
  * POST /api/rules/bundles — Trigger bundle publication
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardStubRoute(request, "bundles", {
+    resource: "settings",
+    permission: "create",
+  });
+  if (blocked) return blocked;
+
   try {
     const body = await request.json();
     const { categories, publishedBy } = body;
 
     if (!categories || !Array.isArray(categories)) {
-      return NextResponse.json(
+      return stubJson(
         { error: "categories array is required" },
         { status: 400 }
       );
@@ -86,9 +99,9 @@ export async function POST(request: NextRequest) {
       message: "Bundle publication initiated. Agents will receive update at next poll.",
     };
 
-    return NextResponse.json(result, { status: 201 });
+    return stubJson(result, { status: 201 });
   } catch {
-    return NextResponse.json(
+    return stubJson(
       { error: "Invalid JSON body" },
       { status: 400 }
     );

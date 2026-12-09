@@ -321,6 +321,35 @@ docker push $ECR_REPO_URL:latest
 
 ---
 
+## 4c. Feature status and stub routes
+
+Not every API route is backed by a real implementation yet. Status of the routes that were previously stubs:
+
+| Route | Status | Notes |
+|-------|--------|-------|
+| `/api/rules` | ⚪ | Not implemented. Returns 501. Returned hardcoded baseline rules, no persistence. |
+| `/api/rules/bundles` | ⚪ | Not implemented. Returns 501. Returned fake OCI digests. |
+| `/api/predictions` | ⚪ | Not implemented. Returns 501. Returned fabricated scores. `/api/metrics/predictions` is a separate, working route. |
+| `/api/settings/residency` | ⚪ | Not implemented. Returns 501. Connectivity validation was simulated and never touched S3. |
+| `/api/gates/deploy` | 🟡 | Real evaluation, now authenticated (`deployment_event:create`). Scores are supplied by the caller and are not yet derived server-side. |
+
+Legend: 🟢 works, 🟡 partial, ⚪ not implemented or disabled.
+
+### `OLLINAI_ENABLE_STUB_ROUTES` (development only)
+
+The four disabled routes return HTTP 501 with `{"error": "not_implemented", ...}` by default. For local development you can re-enable the simulated behaviour with a comma-separated list of route names, or `all`:
+
+```bash
+OLLINAI_ENABLE_STUB_ROUTES=rules,bundles,predictions,residency   # or: all
+```
+
+- The flag is ignored when `NODE_ENV=production` or `VERCEL_ENV=production`. Those routes always return 501 there.
+- Enabled routes still require an authenticated session with the matching permission.
+- Enabled responses carry the header `X-OllinAI-Stub: true` and a `simulated: true` field. The data is not real.
+- Do not set this variable in staging or production environments.
+
+---
+
 ## 6. Post-Deployment Verification
 
 ```bash
