@@ -23,3 +23,12 @@ sagemaker_instance_type = "ml.m5.large"
 
 # ECR
 ecr_image_tag_mutability = "IMMUTABLE"
+
+# Vercel OIDC (F1.4): required, no defaults for team and project
+vercel_team_slug    = "your-team-slug"
+vercel_project_name = "your-project"
+vercel_environments = ["production"]
+
+# Data residency (F1.4): tenant account IDs the residency processor may assume into
+residency_allowed_account_ids = []
+residency_external_id         = "ollinai-residency"
