@@ -52,7 +52,7 @@ thiserror = "1"
 
 # eBPF (Linux-only, requires kernel headers and libelf at build time)
 [target.'cfg(target_os = "linux")'.dependencies]
-libbpf-rs = "0.23"
+libbpf-rs = "0.27"
 
 [dev-dependencies]
 proptest = "1"
