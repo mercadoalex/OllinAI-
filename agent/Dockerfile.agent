@@ -5,7 +5,7 @@
 # ============================================================
 # Stage 1: Rust builder with musl target
 # ============================================================
-FROM rust:1.77-alpine AS builder
+FROM rust:1.100-alpine AS builder
 
 # Install build dependencies for musl static linking and libbpf
 RUN apk add --no-cache \
