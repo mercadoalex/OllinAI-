@@ -101,3 +101,59 @@ variable "global_table_regions" {
   type        = list(string)
   default     = ["eu-west-1", "ap-southeast-1"]
 }
+
+# ─── Vercel OIDC (F1.4) ──────────────────────────────────────────────────────
+
+variable "vercel_team_slug" {
+  description = "Vercel team slug. Used for the OIDC issuer (https://oidc.vercel.com/<slug>) and audience."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*$", var.vercel_team_slug))
+    error_message = "vercel_team_slug must be lowercase letters, digits and hyphens."
+  }
+}
+
+variable "vercel_project_name" {
+  description = "Vercel project name allowed to assume the role (exact match)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.vercel_project_name))
+    error_message = "vercel_project_name must not contain wildcards or special characters."
+  }
+}
+
+variable "vercel_environments" {
+  description = "Vercel environments allowed to assume the role."
+  type        = list(string)
+  default     = ["production"]
+
+  validation {
+    condition     = length(var.vercel_environments) > 0 && alltrue([for e in var.vercel_environments : contains(["production", "preview", "development"], e)])
+    error_message = "vercel_environments must be a non-empty subset of: production, preview, development."
+  }
+}
+
+# ─── Data residency (F1.4) ───────────────────────────────────────────────────
+
+variable "residency_allowed_account_ids" {
+  description = "AWS account IDs of tenants whose ollinai-data-residency-* role the residency processor may assume. Empty means no cross-account access."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.residency_allowed_account_ids : can(regex("^[0-9]{12}$", a))])
+    error_message = "Each account ID must be 12 digits."
+  }
+}
+
+variable "residency_external_id" {
+  description = "ExternalId required when assuming tenant residency roles (confused deputy protection). No default: set a unique, hard to guess value and have tenants configure it in their trust policy."
+  type        = string
+
+  validation {
+    condition     = length(var.residency_external_id) >= 16
+    error_message = "residency_external_id must have at least 16 characters."
+  }
+}

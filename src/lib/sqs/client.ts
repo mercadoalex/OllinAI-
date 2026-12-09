@@ -16,6 +16,7 @@ import {
   type SendMessageBatchRequestEntry,
   type Message,
 } from "@aws-sdk/client-sqs";
+import { awsCredentialsProvider } from "@vercel/functions/oidc";
 
 /**
  * SQS client configuration. Uses SQS_ENDPOINT env var for local development.
@@ -24,9 +25,15 @@ function createSqsClient(): SQSClient {
   const endpoint = process.env.SQS_ENDPOINT;
   const region = process.env.AWS_REGION ?? "us-east-1";
 
+  const roleArn = process.env.AWS_ROLE_ARN;
+
   return new SQSClient({
     region,
     ...(endpoint ? { endpoint } : {}),
+    // Vercel OIDC when AWS_ROLE_ARN is set and no local endpoint; otherwise default chain.
+    ...(roleArn && !endpoint
+      ? { credentials: awsCredentialsProvider({ roleArn }) }
+      : {}),
   });
 }
 
