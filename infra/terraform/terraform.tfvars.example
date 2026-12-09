@@ -31,4 +31,4 @@ vercel_environments = ["production"]
 
 # Data residency (F1.4): tenant account IDs the residency processor may assume into
 residency_allowed_account_ids = []
-residency_external_id         = "ollinai-residency"
+residency_external_id         = "CHANGE-ME-unique-random-value" # >= 16 caracteres, unico por despliegue/tenant

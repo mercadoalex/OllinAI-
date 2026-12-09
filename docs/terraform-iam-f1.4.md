@@ -13,7 +13,7 @@ Marcadores: 🟢 hecho y verificado, 🟡 hecho sin validar contra AWS o requier
 | Streams de DynamoDB | `stream/*` y `ListStreams` | Solo `events.stream_arn` con DescribeStream, GetRecords, GetShardIterator (solo `risk_scorer`) | 🟡 |
 | Rol de residency | `arn:aws:iam::*:role/...` y ExternalId literal | Cuentas en `residency_allowed_account_ids` (por defecto `[]`, sin permiso) y `residency_external_id` | 🟡 |
 | Guardia | No existía | `scripts/check-tf-no-secrets.sh` | 🟢 pasa; falla con el fixture anterior |
-| Cliente AWS en la app | Usa credenciales por variables de entorno | Sin cambios de código (ver pasos manuales) | ⚪ |
+| Cliente AWS en la app | Usa credenciales por variables de entorno | Usa `awsCredentialsProvider` (`@vercel/functions/oidc`) solo si `AWS_ROLE_ARN` está definido y no hay endpoint local; si no, cadena por defecto | 🟡 tests pasan; no probado con Vercel real |
 
 ## Decisiones
 
@@ -21,7 +21,8 @@ Marcadores: 🟢 hecho y verificado, 🟡 hecho sin validar contra AWS o requier
 - **Confianza exacta.** El rol solo acepta `aud = https://vercel.com/<team>` y `sub = owner:<team>:project:<proyecto>:environment:<entorno>` con `StringEquals`. `vercel_team_slug` y `vercel_project_name` no tienen valor por defecto; `vercel_environments` por defecto es `["production"]` y se valida contra production, preview y development.
 - **Un rol por Lambda.** Los verbos, tablas e índices salen de los `Command` usados en `src/lambdas/<nombre>/handler.ts`. Cada índice se lista por ARN, sin `index/*`.
 - **Vercel sin Scan.** La política deriva de `src/app` y `src/lib`: sin `Scan`, `BatchGetItem` ni `ConditionCheckItem` (`TransactWriteCommand` solo usa `Put`, que se autoriza con `PutItem`). SQS solo `SendMessage` y `GetQueueUrl` (el cliente resuelve la URL por nombre). La tabla `ollinai-ml` no se concede.
-- **Excepción de Scan.** `retention_archiver` hace 3 `ScanCommand` (`handler.ts:135,239,291`). Seguimiento recomendado: reemplazarlos por `Query` sobre un GSI de expiración y quitar `Scan`. El script de guardia solo permite `dynamodb:Scan` dentro del recurso `retention_archiver`.
+- **Revisión de verbos de Vercel.** Se quitó `GetItem` sobre events (sin llamadas). `Query` sobre audit se mantiene: lo usa `src/app/api/audit/route.ts`.
+- **Excepción de Scan.** `retention_archiver` hace 3 `ScanCommand` (`handler.ts:135,239,291`). Seguimiento recomendado: reemplazarlos por `Query` sobre un GSI de expiración y quitar `Scan`. Se mantiene como excepción: reemplazarlo exige nuevos GSI y cambios en el handler, fuera de este cambio, y requiere aprobación explícita. El script de guardia solo permite `dynamodb:Scan` dentro del recurso `retention_archiver`.
 - **Logs.** Se usa `AWSLambdaBasicExecutionRole` (política administrada de AWS, que usa `Resource "*"` para logs). Es el único comodín de recurso y no está en el código del repositorio.
 
 ## Pasos manuales de migración
@@ -30,7 +31,7 @@ Marcadores: 🟢 hecho y verificado, 🟡 hecho sin validar contra AWS o requier
 2. Ejecutar `plan` y revisar. Debe crear el proveedor OIDC y el rol, y destruir el usuario IAM y su llave. 🟡 No se ejecutó `plan` contra AWS real.
 3. Aplicar en dos pasos para evitar corte: primero crear el rol (`-target=aws_iam_role.vercel_app` y sus políticas), configurar Vercel, y después aplicar completo.
 4. En Vercel definir `AWS_ROLE_ARN` (output `vercel_role_arn`) y `AWS_REGION`.
-5. Cambiar la creación de clientes en `src/lib/dynamo/client.ts` y `src/lib/sqs/client.ts` para usar `awsCredentialsProvider({ roleArn: process.env.AWS_ROLE_ARN })` de `@vercel/functions/oidc` cuando `AWS_ROLE_ARN` exista. Requiere agregar la dependencia `@vercel/functions`, por eso no se hizo en este cambio. ⚪
+5. El código ya usa `awsCredentialsProvider` cuando `AWS_ROLE_ARN` existe (`src/lib/dynamo/client.ts`, `src/lib/sqs/client.ts`). Desplegar la app con este cambio antes de destruir la llave. 🟡
 6. Quitar `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` de Vercel. Revisar `scripts/sync-vercel-env.sh` por si las vuelve a escribir.
 7. Aplicar para destruir la llave. Desactivar y borrar la llave antiguas si siguen en IAM.
 8. Higiene del state: la llave secreta anterior sigue en versiones previas del state en el bucket S3. Borrar las versiones antiguas del objeto `production/terraform.tfstate`, confirmar cifrado del bucket (el bootstrap ya lo activa) y limitar el acceso de lectura.
@@ -47,6 +48,7 @@ Marcadores: 🟢 hecho y verificado, 🟡 hecho sin validar contra AWS o requier
 
 ## Verificación
 
+- 🟢 Workflow `.github/workflows/terraform-guard.yml` ejecuta el script en CI.
 - 🟢 `bash scripts/check-tf-no-secrets.sh` termina en 0, y falla (código 1) con una copia del `vercel_iam.tf` anterior.
 - 🟢 `tofu fmt -check -recursive infra/terraform` (OpenTofu 1.8.5).
 - 🟢 `tofu init -backend=false` y `tofu validate` en `infra/terraform` y `infra/terraform/bootstrap`.

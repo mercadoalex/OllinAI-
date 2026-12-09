@@ -83,7 +83,6 @@ resource "aws_iam_role_policy" "vercel_dynamodb" {
         Sid    = "EventsReadWrite"
         Effect = "Allow"
         Action = [
-          "dynamodb:GetItem",
           "dynamodb:PutItem",
           "dynamodb:BatchWriteItem",
           "dynamodb:Query",

@@ -149,7 +149,11 @@ variable "residency_allowed_account_ids" {
 }
 
 variable "residency_external_id" {
-  description = "ExternalId required when assuming tenant residency roles. Not a secret (confused deputy protection); tenants must configure the same value in their trust policy."
+  description = "ExternalId required when assuming tenant residency roles (confused deputy protection). No default: set a unique, hard to guess value and have tenants configure it in their trust policy."
   type        = string
-  default     = "ollinai-residency"
+
+  validation {
+    condition     = length(var.residency_external_id) >= 16
+    error_message = "residency_external_id must have at least 16 characters."
+  }
 }

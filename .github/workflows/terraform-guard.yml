@@ -1,0 +1,24 @@
+name: Terraform IAM guard
+
+on:
+  pull_request:
+    paths:
+      - "infra/terraform/**"
+      - "scripts/check-tf-no-secrets.sh"
+      - ".github/workflows/terraform-guard.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/terraform/**"
+      - "scripts/check-tf-no-secrets.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  check-tf-no-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Terraform for secrets and wildcard IAM
+        run: bash scripts/check-tf-no-secrets.sh

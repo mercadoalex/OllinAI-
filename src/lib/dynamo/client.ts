@@ -10,11 +10,13 @@
  *   - DYNAMODB_ENDPOINT: DynamoDB Local endpoint (e.g. http://localhost:8000)
  *   - DAX_ENDPOINT: DAX cluster endpoint for cached reads (e.g. dax://my-cluster.abc123.dax-clusters.us-east-1.amazonaws.com:8111)
  *   - AWS_REGION: AWS region (default: us-east-1)
+ *   - AWS_ROLE_ARN: IAM role assumed through Vercel OIDC (otherwise the default credential chain)
  *   - USE_DAX: Set to "true" to enable DAX for read operations (requires DAX_ENDPOINT)
  */
 
 import { DynamoDBClient, DynamoDBClientConfig } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, TranslateConfig } from "@aws-sdk/lib-dynamodb";
+import { awsCredentialsProvider } from "@vercel/functions/oidc";
 
 export interface DynamoClientOptions {
   /** Override the DynamoDB endpoint (useful for testing) */
@@ -69,6 +71,11 @@ function createBaseClient(options?: DynamoClientOptions): DynamoDBClient {
       accessKeyId: "local",
       secretAccessKey: "local",
     };
+  } else if (process.env.AWS_ROLE_ARN) {
+    // Vercel OIDC: temporary credentials from the role in AWS_ROLE_ARN.
+    config.credentials = awsCredentialsProvider({
+      roleArn: process.env.AWS_ROLE_ARN,
+    });
   }
 
   return new DynamoDBClient(config);

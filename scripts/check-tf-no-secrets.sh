@@ -47,6 +47,10 @@ hits=$(grep -nEi '^\s*output\s+"[^"]*(secret|password|private_key|access_key)[^"
 hits=$(grep -nE 'Resource\s*=\s*(\[\s*)?"\*"' "${FILES[@]}" || true)
 [ -n "$hits" ] && report 'Resource = "*" found' "$hits"
 
+# A bare "*" element on its own line (multi-line lists)
+hits=$(grep -nE '^\s*"\*",?\s*$' "${FILES[@]}" || true)
+[ -n "$hits" ] && report 'bare "*" list element found' "$hits"
+
 # 4. dynamodb:Scan only in the retention_archiver policy
 hits=$(awk '
   FNR == 1 { current = "" }
