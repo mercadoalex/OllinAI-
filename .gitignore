@@ -98,3 +98,6 @@ temp/
 docs/video-script-guide.md
 DynamoDb_tablesOhio.png
 OllinAI_AlejandroMercado.pdf
+
+# Python bytecode from scripts/tests
+__pycache__/

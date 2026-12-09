@@ -1,0 +1,38 @@
+# cargo-deny policy for agent/Cargo.lock (F1.12). Run from agent/: cargo deny --all-features check licenses bans sources
+# Vulnerabilities are NOT checked here: cargo audit + scripts/vuln_gate.py own that, with expiring exceptions
+# in .github/security-exceptions.yml. See docs/supply-chain-security.md.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+# Permissive licenses only. Copyleft (GPL, AGPL, LGPL, MPL, EUPL...) is rejected.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots, webpki-root-certs: Mozilla root certificate data, permissive
+]
+
+# The agent crate itself declares license = "Proprietary" (not an SPDX id) and publish = false,
+# which cargo-deny treats as a private crate. Third-party crates are still checked.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,26 @@
+# Licenses accepted for npm dependencies. Names are SPDX identifiers, read by
+# scripts/check-npm-licenses.py (permissive and weak-copyleft per file only).
+#
+# Anything not listed fails the license job: GPL, AGPL, SSPL, BUSL, Commons Clause,
+# non-commercial and "no license". To accept a new license, change this file in a pull
+# request that explains the decision.
+Apache-2.0
+MIT
+BSD-2-Clause
+BSD-3-Clause
+ISC
+Unlicense
+CC0-1.0
+0BSD
+# Allowed with care: copyleft per file. Changes to MPL files must be published under MPL.
+MPL-2.0
+# Data package (caniuse-lite, a build-time dev dependency of the web app). Not linked into a binary.
+CC-BY-4.0
+# Python-2.0 (PSF-style, permissive): argparse 2.x, a transitive dev dependency of eslint/js-yaml.
+Python-2.0
+# BlueOak-1.0.0 (permissive, OSI-approved style, no copyleft): minimatch, minipass, path-scurry, jackspeak, package-json-from-dist.
+BlueOak-1.0.0
+# The lockfile has no license field for these two. Their own package.json declares MIT (checked 2026-12-09)
+# and LICENSE is the MIT text. Both are transitive dependencies of next (busboy -> streamsearch).
+@override node_modules/busboy MIT
+@override node_modules/streamsearch MIT

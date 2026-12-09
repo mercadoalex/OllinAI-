@@ -1,8 +1,39 @@
-# Gitleaks configuration — reduce false positives
-[allowlist]
-  paths = [
-    '''\.env\.example''',
-    '''docs/''',
-    '''integrations/''',
-    '''\.kiro/''',
-  ]
+# gitleaks configuration. Extends the default ruleset.
+#
+# History of this file: it used to hold only an [allowlist] with no [extend], which makes gitleaks
+# run with zero rules. The secret scan found nothing because it checked nothing (verified on
+# 2026-12-09: a seeded AWS key outside the allowlisted paths was not reported). `useDefault = true`
+# below turns the default rules on. The old allowlist also skipped whole directories (docs/,
+# integrations/, .kiro/), which would hide a real secret pasted there. Those entries are removed:
+# with the default rules no finding appears in those directories.
+#
+# There is no .env.example on main, so no allowlist entry exists for it (an earlier version allowlisted
+# that path with no value, which would have hidden a real secret pasted into it). If one is added, list its
+# placeholder values here with condition = "AND" or keep them from looking like secrets.
+#
+# Each allowlist entry below names the file AND an exact fake value (condition = "AND"), so a real
+# secret added to the same file is still reported. Do not allowlist whole directories or generic patterns.
+title = "OllinAI gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Obvious fake 64-hex test keys (sequential or repeating hex), used only by unit tests"
+condition = "AND"
+paths = [
+  '''tests/unit/webhook-deployments\.test\.ts$''',
+  '''tests/unit/integration-test-connectivity\.test\.ts$''',
+  '''tests/unit/integrations-api\.test\.ts$''',
+  # Test files of open PRs #7 and #8 (fix/security-critical, fix/stub-routes). Matching nothing on main today.
+  '''tests/unit/webhook-secret-storage\.test\.ts$''',
+  '''tests/unit/integration-lookup\.test\.ts$''',
+  '''tests/unit/migrate-integration-secrets\.test\.ts$''',
+  '''tests/unit/secret-box\.test\.ts$''',
+]
+regexTarget = "match"
+regexes = [
+  '''a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2''',
+  '''abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890''',
+  '''00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff''',
+]

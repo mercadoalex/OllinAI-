@@ -5,6 +5,7 @@ edition = "2021"
 description = "OllinAI eBPF runtime telemetry agent for CI/CD pipeline monitoring"
 authors = ["OllinAI <engineering@ollinai.dev>"]
 license = "Proprietary"
+publish = false # binary, never published to crates.io; also lets cargo-deny treat the non-SPDX license as private
 
 [dependencies]
 # System
