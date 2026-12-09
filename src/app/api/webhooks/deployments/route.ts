@@ -18,13 +18,13 @@ import {
   tenantServiceKey,
   tenantDedupKey,
   tenantTeamKey,
-  tenantConfigKey,
   withTenantScope,
 } from "@/lib/dynamo/tenant-scope";
 import { sendMessage, type SqsEventMessage } from "@/lib/sqs/client";
 import { QueryCommand, PutCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import type { EventItem } from "@/lib/types/dynamo";
 import { getOnboardingState, completeStep } from "@/lib/onboarding/state";
+import { lookupIntegration } from "@/lib/integrations/lookup";
 
 // ─── Zod Schema ────────────────────────────────────────────────────────────────
 
@@ -57,55 +57,6 @@ const DeploymentEventSchema = z.object({
 // ─── Queue Name ────────────────────────────────────────────────────────────────
 
 const DEPLOYMENT_EVENTS_QUEUE = "ollinai-deployment-events";
-
-// ─── Helper: Look up integration by key to get tenantId ────────────────────────
-
-interface IntegrationLookupResult {
-  tenantId: string;
-  secretKey: string;
-  integrationId: string;
-}
-
-/**
- * Looks up an integration by its ID from the X-OllinAI-Integration header.
- * Returns the tenantId and secret key for HMAC verification.
- */
-async function lookupIntegration(
-  integrationKey: string
-): Promise<IntegrationLookupResult | null> {
-  const client = getDocumentClient();
-
-  // Integration records are stored in ollinai-config table
-  // We need to scan by integration ID — in production this would use a GSI
-  // For now, the integrationKey format is: {tenantId}:{integrationId}
-  const parts = integrationKey.split(":");
-  if (parts.length !== 2) return null;
-
-  const [tenantId, integrationId] = parts;
-
-  const result = await client.send(
-    new GetCommand({
-      TableName: TableNames.CONFIG,
-      Key: {
-        PK: `TENANT#${tenantId}`,
-        SK: `INTEGRATION#${integrationId}`,
-      },
-    })
-  );
-
-  if (!result.Item) return null;
-
-  const entityData = result.Item.entityData as {
-    integrationId: string;
-    secretKeyHash: string;
-  };
-
-  return {
-    tenantId,
-    secretKey: entityData.secretKeyHash,
-    integrationId: entityData.integrationId,
-  };
-}
 
 // ─── Helper: Look up service ownership ─────────────────────────────────────────
 
@@ -211,20 +162,24 @@ export async function POST(request: NextRequest) {
   }
 
   // 2. Look up integration to get tenantId and secret
-  const integration = await lookupIntegration(integrationKey);
-  if (!integration) {
-    return NextResponse.json(
-      { error: "Invalid integration key" },
-      { status: 401 }
-    );
+  let integration;
+  try {
+    integration = await lookupIntegration(integrationKey);
+  } catch (error) {
+    // The stored secret cannot be decrypted: a server problem, not a client one.
+    console.error("Integration secret unavailable:", error instanceof Error ? error.name : "unknown");
+    return NextResponse.json({ error: "Service misconfigured" }, { status: 503 });
   }
 
-  // 3. Verify HMAC signature
+  // 3. Verify HMAC signature. An unknown integration and a bad signature get the same
+  // response, so callers cannot probe which integration keys exist.
   const rawBody = await request.text();
-  const isValid = verifySignature(integration.secretKey, rawBody, signature);
-  if (!isValid) {
+  const isValid = integration
+    ? verifySignature(integration.secretKey, rawBody, signature)
+    : false;
+  if (!integration || !isValid) {
     return NextResponse.json(
-      { error: "Invalid webhook signature" },
+      { error: "Invalid credentials" },
       { status: 401 }
     );
   }

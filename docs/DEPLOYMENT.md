@@ -30,6 +30,7 @@ OllinAI uses a split deployment:
    | Variable | Value | Required |
    |----------|-------|:--------:|
    | `NEXTAUTH_SECRET` | Random 32+ char secret (`openssl rand -base64 32`) | ✅ |
+   | `INTEGRATION_SECRET_ENCRYPTION_KEY` | 32 random bytes as 64 hex characters (`openssl rand -hex 32`). Encrypts integration signing secrets at rest. Keep it out of the database and back it up separately: losing it makes encrypted secrets unreadable. | ✅ |
    | `NEXTAUTH_URL` | `https://app.ollinai.com` (your domain) | ✅ |
    | `AWS_REGION` | `us-east-1` | ✅ |
    | `AWS_ACCESS_KEY_ID` | IAM user credentials for DynamoDB/SQS | ✅ |
@@ -247,6 +248,61 @@ SQS_ENDPOINT=http://localhost:4566       # LocalStack
 - DAX cluster enabled for read acceleration
 
 ---
+
+## 4b. Integration secrets and collector authentication
+
+### Encryption key (required)
+
+Integration signing secrets are encrypted with AES-256-GCM before they are stored.
+Set `INTEGRATION_SECRET_ENCRYPTION_KEY` in every environment that runs the API:
+
+```bash
+openssl rand -hex 32
+```
+
+- Without the key, creating or rotating an integration returns `503` and stores nothing.
+- An integration whose secret is encrypted cannot be verified without the key (requests get `503`).
+- Rotating the key itself is not automated. To change it, decrypt and re-encrypt every integration or rotate each integration's secret after switching.
+
+### Migrating existing integrations
+
+Integrations created before this change store the plaintext secret in `secretKeyHash`.
+They keep working, but the plaintext stays in the database until you migrate:
+
+```bash
+scripts/dynamodb-backup.sh                                   # back up first
+INTEGRATION_SECRET_ENCRYPTION_KEY=<key> npx tsx scripts/migrate-integration-secrets.ts          # dry run
+INTEGRATION_SECRET_ENCRYPTION_KEY=<key> npx tsx scripts/migrate-integration-secrets.ts --apply  # write
+```
+
+Set the same key in the application environment before or at the same time as `--apply`.
+Signing secrets do not change, so CI pipelines and agents need no update.
+Backups taken before the migration still contain plaintext secrets: rotate those integrations if the backups were exposed.
+
+### Collector (agent) requests
+
+`POST /api/collector/telemetry` requires a signed request. Unsigned requests, and the previous
+`Authorization: Bearer <tenant>.<anything>` format, are rejected.
+
+| Header | Value |
+|---|---|
+| `X-OllinAI-Integration` | `{tenantId}:{integrationId}` |
+| `X-OllinAI-Timestamp` | Current unix time in seconds. Must be within 5 minutes of server time. |
+| `X-OllinAI-Signature` | Hex `HMAC-SHA256(secret, "<timestamp>.<raw request body>")` |
+
+```bash
+BODY='{"telemetry_batch":{...}}'
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')
+curl -X POST https://<host>/api/collector/telemetry \
+  -H "X-OllinAI-Integration: $TENANT:$INTEGRATION" \
+  -H "X-OllinAI-Timestamp: $TS" \
+  -H "X-OllinAI-Signature: $SIG" \
+  -H "Content-Type: application/json" -d "$BODY"
+```
+
+The tenant is taken from the verified integration. `telemetry_batch.tenant_id` must match it.
+A captured request can be replayed for up to five minutes. Batch ids are not de-duplicated yet.
 
 ## 5. eBPF Agent Distribution
 

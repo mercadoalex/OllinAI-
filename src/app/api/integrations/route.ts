@@ -21,6 +21,8 @@ import {
 import { withAuthorization } from "@/lib/middleware/authorize";
 import { QueryCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { generateSecretKey } from "@/lib/webhooks/hmac";
+import { sealIntegrationSecret } from "@/lib/integrations/secret";
+import { SecretKeyError } from "@/lib/security/secret-box";
 import type { IntegrationConfigItem } from "@/lib/types/dynamo";
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -148,6 +150,21 @@ export async function POST(request: NextRequest) {
   const secretKey = generateSecretKey();
   const now = new Date().toISOString();
 
+  // Store the secret encrypted. Without a valid key, refuse rather than store it in the clear.
+  let secretKeyEnc: string;
+  try {
+    secretKeyEnc = sealIntegrationSecret(tenantId, integrationId, secretKey);
+  } catch (error) {
+    if (error instanceof SecretKeyError) {
+      console.error("Integration secret encryption is not configured:", error.message);
+      return NextResponse.json(
+        { error: "Integration secrets cannot be stored securely: the server is not configured" },
+        { status: 503 }
+      );
+    }
+    throw error;
+  }
+
   const integrationItem: IntegrationConfigItem = {
     PK: pk,
     SK: `INTEGRATION#${integrationId}`,
@@ -155,7 +172,7 @@ export async function POST(request: NextRequest) {
       integrationId,
       name,
       type,
-      secretKeyHash: secretKey,
+      secretKeyEnc,
       createdAt: now,
       updatedAt: now,
     },

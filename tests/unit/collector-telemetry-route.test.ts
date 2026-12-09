@@ -2,7 +2,8 @@
  * Unit tests for the Collector API endpoint (POST /api/collector/telemetry).
  *
  * Tests cover:
- * - Authentication validation (agent token/integration key)
+ * - Authentication: HMAC signature from an integration secret, timestamp window,
+ *   no tenant taken from caller-supplied values
  * - Telemetry batch validation (max 500 events, required fields)
  * - Build_Attestation document acceptance
  * - SQS queue persistence
@@ -37,6 +38,10 @@ vi.mock("@/lib/sqs/client", () => ({
   sendMessage: mockSendMessage,
 }));
 
+// The integration store. "tenant-123:int-1" and "tenant-999:int-9" are registered integrations.
+const { mockLookup } = vi.hoisted(() => ({ mockLookup: vi.fn() }));
+vi.mock("@/lib/integrations/lookup", () => ({ lookupIntegration: mockLookup }));
+
 vi.mock("@/lib/dynamo/tenant-scope", () => ({
   tenantServiceKey: (tenantId: string, serviceId: string) =>
     `TENANT#${tenantId}#SVC#${serviceId}`,
@@ -59,23 +64,52 @@ vi.mock("crypto", async (importOriginal) => {
 import {
   POST,
 } from "@/app/api/collector/telemetry/route";
-import { validateAgentToken } from "@/lib/collector/auth";
+import { computeCollectorSignature, MAX_CLOCK_SKEW_SECONDS } from "@/lib/collector/auth";
+
+const SECRET = "ab".repeat(32);
+const OTHER_SECRET = "cd".repeat(32);
+const INTEGRATION = "tenant-123:int-1";
+
+function registerIntegrations() {
+  mockLookup.mockImplementation(async (key: string) => {
+    if (key === INTEGRATION) return { tenantId: "tenant-123", integrationId: "int-1", secretKey: SECRET };
+    if (key === "tenant-999:int-9") return { tenantId: "tenant-999", integrationId: "int-9", secretKey: OTHER_SECRET };
+    return null;
+  });
+}
+
+/** Headers an agent would send for this raw body. */
+function signedHeaders(
+  rawBody: string,
+  opts: { integration?: string; secret?: string; timestamp?: number } = {}
+): Record<string, string> {
+  const timestamp = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
+  return {
+    "Content-Type": "application/json",
+    "X-OllinAI-Integration": opts.integration ?? INTEGRATION,
+    "X-OllinAI-Timestamp": timestamp,
+    "X-OllinAI-Signature": computeCollectorSignature(opts.secret ?? SECRET, timestamp, rawBody),
+  };
+}
 
 // ─── Test Helpers ──────────────────────────────────────────────────────────────
 
+/**
+ * Builds a request. `auth` is "signed" (valid signature for tenant-123), undefined (no
+ * credentials), or a header object used as given.
+ */
 function createRequest(
   body: unknown,
-  authHeader?: string
+  auth?: "signed" | Record<string, string>
 ): NextRequest {
-  const request = new NextRequest("http://localhost/api/collector/telemetry", {
+  const raw = JSON.stringify(body);
+  const headers =
+    auth === "signed" ? signedHeaders(raw) : auth ? auth : { "Content-Type": "application/json" };
+  return new NextRequest("http://localhost/api/collector/telemetry", {
     method: "POST",
-    body: JSON.stringify(body),
-    headers: {
-      "Content-Type": "application/json",
-      ...(authHeader ? { Authorization: authHeader } : {}),
-    },
+    body: raw,
+    headers,
   });
-  return request;
 }
 
 function createValidBatch(overrides?: Record<string, unknown>) {
@@ -121,92 +155,142 @@ function createValidAttestation() {
 describe("Collector API - POST /api/collector/telemetry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSend.mockReset().mockResolvedValue({});
+    mockSendMessage.mockReset().mockResolvedValue("msg-id-123");
+    registerIntegrations();
   });
 
   describe("Authentication", () => {
-    it("should reject request without Authorization header", async () => {
-      const request = createRequest({ telemetry_batch: createValidBatch() });
-      const response = await POST(request);
+    function expectNothingPersisted() {
+      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+    }
 
+    it("rejects a request with no credentials", async () => {
+      const response = await POST(createRequest({ telemetry_batch: createValidBatch() }));
       expect(response.status).toBe(401);
-      const body = await response.json();
-      expect(body.error).toBe("Unauthorized");
+      expect((await response.json()).error).toBe("Invalid credentials");
+      expectNothingPersisted();
     });
 
-    it("should reject request with malformed Authorization header", async () => {
-      const request = createRequest(
-        { telemetry_batch: createValidBatch() },
-        "InvalidFormat"
-      );
-      const response = await POST(request);
-
-      expect(response.status).toBe(401);
+    it("rejects the old forgeable token format", async () => {
+      // Before the fix, any "Bearer <tenant>.<anything>" was accepted and the tenant was
+      // read from the token. It must now be refused and must write nothing.
+      for (const authorization of ["Bearer tenant-123.anything", "AgentKey tenant-123.x", "Bearer tenant-123.a.b.c"]) {
+        const response = await POST(
+          createRequest({ telemetry_batch: createValidBatch() }, {
+            "Content-Type": "application/json",
+            Authorization: authorization,
+          })
+        );
+        expect(response.status).toBe(401);
+      }
+      expectNothingPersisted();
     });
 
-    it("should reject request with unsupported auth scheme", async () => {
-      const request = createRequest(
-        { telemetry_batch: createValidBatch() },
-        "Basic dXNlcjpwYXNz"
-      );
-      const response = await POST(request);
-
-      expect(response.status).toBe(401);
-    });
-
-    it("should accept Bearer token with valid format", async () => {
-      const request = createRequest(
-        { telemetry_batch: createValidBatch() },
-        "Bearer tenant-123.secret-key-value"
-      );
-      const response = await POST(request);
-
+    it("accepts a correctly signed request", async () => {
+      const response = await POST(createRequest({ telemetry_batch: createValidBatch() }, "signed"));
       expect(response.status).toBe(202);
     });
 
-    it("should accept AgentKey token with valid format", async () => {
-      const request = createRequest(
-        { telemetry_batch: createValidBatch() },
-        "AgentKey tenant-123.integration-key-value"
+    it("rejects a wrong signature", async () => {
+      const raw = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const response = await POST(
+        createRequest({ telemetry_batch: createValidBatch() }, signedHeaders(raw, { secret: OTHER_SECRET }))
       );
-      const response = await POST(request);
-
-      expect(response.status).toBe(202);
-    });
-
-    it("should reject token with invalid format (no tenant)", async () => {
-      const request = createRequest(
-        { telemetry_batch: createValidBatch() },
-        "Bearer invalidtoken"
-      );
-      const response = await POST(request);
-
       expect(response.status).toBe(401);
+      expectNothingPersisted();
     });
-  });
 
-  describe("validateAgentToken", () => {
-    it("should return valid=true with tenantId for Bearer token", () => {
-      const request = new NextRequest("http://localhost/test", {
-        headers: { Authorization: "Bearer tenant-xyz.secret123" },
+    it("rejects a body that was changed after signing", async () => {
+      const signedFor = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const headers = signedHeaders(signedFor);
+      const tampered = createRequest({ telemetry_batch: createValidBatch({ service_id: "other" }) }, headers);
+      expect((await POST(tampered)).status).toBe(401);
+      expectNothingPersisted();
+    });
+
+    it("rejects a signature that does not cover the timestamp", async () => {
+      // The webhook scheme signs the body alone. Here the timestamp is part of the message.
+      const raw = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const { createHmac } = await import("crypto");
+      const headers = {
+        ...signedHeaders(raw),
+        "X-OllinAI-Signature": createHmac("sha256", SECRET).update(raw).digest("hex"),
+      };
+      expect((await POST(createRequest({ telemetry_batch: createValidBatch() }, headers))).status).toBe(401);
+    });
+
+    it("gives the same response for an unknown integration and a wrong signature", async () => {
+      const raw = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const unknown = await POST(
+        createRequest({ telemetry_batch: createValidBatch() }, signedHeaders(raw, { integration: "tenant-123:nope" }))
+      );
+      const wrong = await POST(
+        createRequest({ telemetry_batch: createValidBatch() }, signedHeaders(raw, { secret: OTHER_SECRET }))
+      );
+      expect(unknown.status).toBe(wrong.status);
+      expect(await unknown.text()).toBe(await wrong.text());
+    });
+
+    it("rejects stale, future and malformed timestamps", async () => {
+      const raw = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const now = Math.floor(Date.now() / 1000);
+      for (const timestamp of [now - MAX_CLOCK_SKEW_SECONDS - 30, now + MAX_CLOCK_SKEW_SECONDS + 30, 0]) {
+        const response = await POST(
+          createRequest({ telemetry_batch: createValidBatch() }, signedHeaders(raw, { timestamp }))
+        );
+        expect(response.status).toBe(401);
+      }
+      const headers = { ...signedHeaders(raw), "X-OllinAI-Timestamp": "abc" };
+      expect((await POST(createRequest({ telemetry_batch: createValidBatch() }, headers))).status).toBe(401);
+      expectNothingPersisted();
+    });
+
+    it("rejects a replay outside the time window but accepts one inside it", async () => {
+      const raw = JSON.stringify({ telemetry_batch: createValidBatch() });
+      const now = Math.floor(Date.now() / 1000);
+      const inside = signedHeaders(raw, { timestamp: now - MAX_CLOCK_SKEW_SECONDS + 30 });
+      expect((await POST(createRequest({ telemetry_batch: createValidBatch() }, inside))).status).toBe(202);
+    });
+
+    it("rejects a payload that claims another tenant than the verified integration", async () => {
+      const body = { telemetry_batch: createValidBatch({ tenant_id: "tenant-999" }) };
+      const response = await POST(createRequest(body, "signed")); // signed as tenant-123
+      expect(response.status).toBe(403);
+      expect(mockSendMessage).not.toHaveBeenCalled();
+    });
+
+    it("attributes an attestation to the verified tenant, not to anything in the payload", async () => {
+      const body = { build_attestation: createValidAttestation() }; // payload text mentions tenant-123
+      const raw = JSON.stringify(body);
+      const response = await POST(
+        createRequest(body, signedHeaders(raw, { integration: "tenant-999:int-9", secret: OTHER_SECRET }))
+      );
+      expect(response.status).toBe(202);
+      const written = JSON.stringify(mockSend.mock.calls.map(([c]) => (c as { input?: unknown }).input));
+      expect(written).toContain("tenant-999");
+      expect(written).not.toContain("TENANT#tenant-123");
+    });
+
+    it("returns 503 when the integration secret cannot be read", async () => {
+      mockLookup.mockRejectedValueOnce(new Error("decrypt failed"));
+      const response = await POST(createRequest({ telemetry_batch: createValidBatch() }, "signed"));
+      expect(response.status).toBe(503);
+      expect(JSON.stringify(await response.json())).not.toContain("decrypt");
+      expectNothingPersisted();
+    });
+
+    it("rejects an oversized body before authenticating or parsing it", async () => {
+      const big = "x".repeat(2 * 1024 * 1024 + 10);
+      const request = new NextRequest("http://localhost/api/collector/telemetry", {
+        method: "POST",
+        body: big,
+        headers: { "Content-Type": "application/json" },
       });
-      const result = validateAgentToken(request);
-      expect(result.valid).toBe(true);
-      expect(result.tenantId).toBe("tenant-xyz");
-    });
-
-    it("should return valid=true with tenantId for AgentKey token", () => {
-      const request = new NextRequest("http://localhost/test", {
-        headers: { Authorization: "AgentKey my-tenant.key-value" },
-      });
-      const result = validateAgentToken(request);
-      expect(result.valid).toBe(true);
-      expect(result.tenantId).toBe("my-tenant");
-    });
-
-    it("should return valid=false when no auth header", () => {
-      const request = new NextRequest("http://localhost/test");
-      const result = validateAgentToken(request);
-      expect(result.valid).toBe(false);
+      const response = await POST(request);
+      expect(response.status).toBe(413);
+      expect(mockLookup).not.toHaveBeenCalled();
     });
   });
 
@@ -214,7 +298,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should reject request with no telemetry_batch or build_attestation", async () => {
       const request = createRequest(
         {},
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -230,7 +314,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
       }));
       const request = createRequest(
         { telemetry_batch: createValidBatch({ events }) },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -240,7 +324,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should reject batch with missing required fields", async () => {
       const request = createRequest(
         { telemetry_batch: { batch_id: "x" } }, // missing fields
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -250,7 +334,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should reject when tenant_id in batch doesn't match token", async () => {
       const request = createRequest(
         { telemetry_batch: createValidBatch({ tenant_id: "other-tenant" }) },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -262,7 +346,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should accept valid telemetry batch", async () => {
       const request = createRequest(
         { telemetry_batch: createValidBatch() },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -275,7 +359,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should accept valid build attestation", async () => {
       const request = createRequest(
         { build_attestation: createValidAttestation() },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -291,7 +375,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
           telemetry_batch: createValidBatch(),
           build_attestation: createValidAttestation(),
         },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -305,10 +389,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
       const request = new NextRequest("http://localhost/api/collector/telemetry", {
         method: "POST",
         body: "not json {{{",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer tenant-123.key",
-        },
+        headers: signedHeaders("not json {{{"),
       });
       const response = await POST(request);
 
@@ -322,7 +403,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
     it("should send telemetry batch to SQS agent-telemetry queue", async () => {
       const request = createRequest(
         { telemetry_batch: createValidBatch() },
-        "Bearer tenant-123.key"
+        "signed"
       );
       await POST(request);
 
@@ -344,7 +425,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
           telemetry_batch: createValidBatch(),
           build_attestation: createValidAttestation(),
         },
-        "Bearer tenant-123.key"
+        "signed"
       );
       await POST(request);
 
@@ -366,7 +447,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
           telemetry_batch: createValidBatch(),
           build_attestation: createValidAttestation(),
         },
-        "Bearer tenant-123.key"
+        "signed"
       );
       await POST(request);
 
@@ -383,7 +464,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
 
       const request = createRequest(
         { telemetry_batch: createValidBatch() },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 
@@ -395,7 +476,7 @@ describe("Collector API - POST /api/collector/telemetry", () => {
 
       const request = createRequest(
         { build_attestation: createValidAttestation() },
-        "Bearer tenant-123.key"
+        "signed"
       );
       const response = await POST(request);
 

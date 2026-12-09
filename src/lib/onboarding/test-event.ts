@@ -16,6 +16,7 @@ import { getDocumentClient, TableNames } from "@/lib/dynamo/client";
 import { GetCommand } from "@aws-sdk/lib-dynamodb";
 import type { DeploymentEventPayload } from "@/lib/types";
 import type { IntegrationConfigItem } from "@/lib/types/dynamo";
+import { getIntegrationSecret } from "@/lib/integrations/secret";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -187,5 +188,5 @@ async function getIntegrationSecretKey(
   }
 
   const entityData = result.Item.entityData as IntegrationConfigItem["entityData"];
-  return entityData.secretKeyHash || null;
+  return getIntegrationSecret(tenantId, integrationId, entityData ?? {});
 }

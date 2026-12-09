@@ -21,6 +21,8 @@ import {
 import { withAuthorization } from "@/lib/middleware/authorize";
 import { QueryCommand, PutCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
 import { generateSecretKey } from "@/lib/webhooks/hmac";
+import { sealIntegrationSecret } from "@/lib/integrations/secret";
+import { SecretKeyError } from "@/lib/security/secret-box";
 import type { IntegrationConfigItem } from "@/lib/types/dynamo";
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -98,7 +100,7 @@ export async function GET(
   const item = result.Items[0];
   const entityData = item.entityData as IntegrationConfigItem["entityData"];
 
-  // Never return the secretKeyHash on GET
+  // Never return secret material on GET
   return NextResponse.json(
     {
       integrationId: entityData.integrationId,
@@ -201,7 +203,20 @@ export async function PUT(
   // Rotate key if requested
   if (rotateKey) {
     newSecretKey = generateSecretKey();
-    updatedData.secretKeyHash = newSecretKey;
+    try {
+      updatedData.secretKeyEnc = sealIntegrationSecret(tenantId, id, newSecretKey);
+    } catch (error) {
+      if (error instanceof SecretKeyError) {
+        console.error("Integration secret encryption is not configured:", error.message);
+        return NextResponse.json(
+          { error: "Integration secrets cannot be stored securely: the server is not configured" },
+          { status: 503 }
+        );
+      }
+      throw error;
+    }
+    // Drop the legacy plaintext copy.
+    delete updatedData.secretKeyHash;
   }
 
   const updatedItem: IntegrationConfigItem = {

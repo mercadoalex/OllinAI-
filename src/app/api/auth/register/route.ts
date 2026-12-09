@@ -3,8 +3,12 @@
  *
  * POST /api/auth/register
  *
- * Creates a new user account. If no tenantId is provided,
- * creates a new tenant with the user as tenant_admin.
+ * Creates a new user account and a new tenant, with the user as tenant_admin.
+ *
+ * Joining an existing tenant is not possible here: a tenant id is not a secret (it
+ * appears in integration headers), so accepting it would let anyone read another
+ * tenant's data. Adding users to a tenant needs an invitation flow, which does not
+ * exist yet.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -18,7 +22,8 @@ const RegisterSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters").max(100),
   password: z.string().min(8, "Password must be at least 8 characters"),
   tenantName: z.string().min(2).max(100).optional(),
-  tenantId: z.string().uuid().optional(),
+  // Accepted only so it can be refused with a clear message (see below).
+  tenantId: z.unknown().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -49,6 +54,13 @@ export async function POST(request: NextRequest) {
 
   const { email, name, password, tenantName, tenantId } = validation.data;
 
+  if (tenantId !== undefined) {
+    return NextResponse.json(
+      { error: "Joining an existing organization requires an invitation, which is not available yet" },
+      { status: 403 }
+    );
+  }
+
   // Validate password strength
   const strength = validatePasswordStrength(password);
   if (!strength.valid) {
@@ -76,17 +88,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const user = await createUser({ email, name, password, tenantName, tenantId });
+    const user = await createUser({ email, name, password, tenantName });
 
-    // Seed demo data for new tenants (non-blocking — never fail registration)
-    if (!tenantId) {
-      try {
-        seedTenantDemoData(user.tenantId).catch((err) =>
-          console.error("Demo seed failed (non-blocking):", err)
-        );
-      } catch (err) {
-        console.error("Demo seed initiation failed (non-blocking):", err);
-      }
+    // Seed demo data for the new tenant (non-blocking — never fail registration)
+    try {
+      seedTenantDemoData(user.tenantId).catch((err) =>
+        console.error("Demo seed failed (non-blocking):", err)
+      );
+    } catch (err) {
+      console.error("Demo seed initiation failed (non-blocking):", err);
     }
 
     return NextResponse.json(

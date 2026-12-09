@@ -3,7 +3,8 @@
  *
  * Accepts telemetry batches from OllinAI agents (max 500 events per batch).
  * Also accepts Build_Attestation documents.
- * Authenticates via agent-specific token or integration key.
+ * Authenticates each request with an HMAC signature from an integration secret
+ * (see lib/collector/auth.ts). The tenant comes from the verified integration.
  * Persists telemetry to SQS `agent-telemetry` queue and attestations to DynamoDB.
  *
  * Requirements: 13.9, 13.6, 13.7
@@ -16,11 +17,13 @@ import { getDocumentClient } from "@/lib/dynamo/client";
 import { sendMessage, type SqsEventMessage } from "@/lib/sqs/client";
 import { tenantServiceKey } from "@/lib/dynamo/tenant-scope";
 import { randomUUID } from "crypto";
-import { validateAgentToken } from "@/lib/collector/auth";
+import { authenticateCollector } from "@/lib/collector/auth";
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
 const MAX_EVENTS_PER_BATCH = 500;
+/** Upper bound on the request body. Checked before the body is read into memory. */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const AGENT_TELEMETRY_QUEUE = "agent-telemetry";
 const ATTESTATIONS_TABLE = "ollinai-attestations";
 
@@ -65,19 +68,26 @@ type BuildAttestationPayload = z.infer<typeof BuildAttestationSchema>;
 // ─── POST Handler ──────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  // Authenticate
-  const auth = validateAgentToken(request);
+  // Bound the body before reading it. Content-Length is checked first, then the real size.
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  }
+  const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  }
+
+  // Authenticate against the raw bytes, before parsing anything.
+  const auth = await authenticateCollector(request, rawBody);
   if (!auth.valid) {
-    return NextResponse.json(
-      { error: "Unauthorized", detail: auth.error },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
   // Parse and validate request body
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON body" },

@@ -121,8 +121,13 @@ const mockSession = {
   expiresAt: new Date(Date.now() + 3600000),
 };
 
+const TEST_ENCRYPTION_KEY = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  vi.stubEnv("INTEGRATION_SECRET_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY);
+  mockSend.mockReset();
   mockKeyCounter = 0;
   vi.mocked(withAuthorization).mockResolvedValue({ session: mockSession });
 });
@@ -529,5 +534,81 @@ describe("DELETE /api/integrations/[id]", () => {
     const response = await deleteIntegration(req, makeRouteContext("int-1"));
 
     expect(response.status).toBe(403);
+  });
+});
+
+
+// ─── Secret storage ─────────────────────────────────────────────────────────────
+
+/** Collects every item written through the mocked DynamoDB client. */
+function writtenItems(): Array<Record<string, unknown>> {
+  const items: Array<Record<string, unknown>> = [];
+  for (const [command] of mockSend.mock.calls) {
+    const input = (command as { input?: Record<string, unknown> }).input ?? {};
+    if (input.Item) items.push(input.Item as Record<string, unknown>);
+    for (const t of (input.TransactItems as Array<{ Put?: { Item: Record<string, unknown> } }>) ?? []) {
+      if (t.Put?.Item) items.push(t.Put.Item);
+    }
+  }
+  return items;
+}
+
+describe("integration secret storage", () => {
+  it("stores the secret encrypted and never in the clear", async () => {
+    mockSend.mockResolvedValue({});
+    const res = await createIntegration(
+      createPostRequest("http://localhost/api/integrations", { name: "CI", type: "github_actions" })
+    );
+    expect(res.status).toBe(201);
+    const { secretKey } = await res.json();
+
+    const stored = JSON.stringify(writtenItems());
+    expect(stored).not.toContain(secretKey);
+    expect(stored).toContain("enc:v1:");
+    const integration = writtenItems().find((i) => String(i.SK).startsWith("INTEGRATION#"));
+    const data = integration?.entityData as Record<string, unknown>;
+    expect(data.secretKeyEnc).toMatch(/^enc:v1:/);
+    expect(data.secretKeyHash).toBeUndefined();
+  });
+
+  it("refuses to create an integration when no encryption key is configured", async () => {
+    vi.stubEnv("INTEGRATION_SECRET_ENCRYPTION_KEY", "");
+    const res = await createIntegration(
+      createPostRequest("http://localhost/api/integrations", { name: "CI", type: "github_actions" })
+    );
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toMatch(/[0-9a-f]{64}/);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("rotating a key stores it encrypted and drops the legacy plaintext copy", async () => {
+    mockSend.mockResolvedValueOnce({
+      Items: [makeIntegrationItem("int-1", "Old", "github_actions")],
+    });
+    mockSend.mockResolvedValueOnce({});
+    const res = await updateIntegration(
+      createPutRequest("http://localhost/api/integrations/int-1", { rotateKey: true }),
+      makeRouteContext("int-1")
+    );
+    expect(res.status).toBe(200);
+    const { secretKey } = await res.json();
+
+    expect(JSON.stringify(writtenItems())).not.toContain(secretKey);
+    const data = writtenItems()[0].entityData as Record<string, unknown>;
+    expect(data.secretKeyEnc).toMatch(/^enc:v1:/);
+    expect(data.secretKeyHash).toBeUndefined();
+  });
+
+  it("refuses to rotate without an encryption key and leaves the old key in place", async () => {
+    mockSend.mockResolvedValueOnce({
+      Items: [makeIntegrationItem("int-1", "Old", "github_actions")],
+    });
+    vi.stubEnv("INTEGRATION_SECRET_ENCRYPTION_KEY", "");
+    const res = await updateIntegration(
+      createPutRequest("http://localhost/api/integrations/int-1", { rotateKey: true }),
+      makeRouteContext("int-1")
+    );
+    expect(res.status).toBe(503);
+    expect(writtenItems()).toHaveLength(0);
   });
 });
