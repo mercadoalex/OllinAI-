@@ -1,0 +1,213 @@
+# Expiring vulnerability exceptions, enforced by scripts/vuln_gate.py.
+#
+# Rules
+#   - One entry per finding id and tool. No wildcards, no blanket ignores.
+#   - Required fields: id, tool, reason, owner, expires (YYYY-MM-DD, at most 90 days ahead).
+#   - Once `expires` passes, the supply-chain workflow fails until the finding is fixed
+#     or the entry is renewed in a pull request with a new reason.
+#   - Delete the entry as soon as the fix lands. The gate warns about entries that match nothing.
+#   - tool is one of: govulncheck, npm-audit, cargo-audit, ids.
+
+exceptions:
+  # Baseline of origin/main on 2026-12-09, 37 high/critical npm advisories (A 15, B 4, C 18), none hidden. Entries are
+  # grouped by how they get fixed. They expire on 2027-01-31 so the gate fails again if nobody acts.
+  #
+  # Group A, production runtime, major upgrade needed: next 14.x (12 advisories, 3 critical; fixed in
+  # next >=15.5.28, npm audit proposes 16.5.1) and zod 3.x (fixed in 4.6.6). postcss is reported through
+  # next's bundled copy. Needs its own reviewed upgrade of the framework.
+  # Group B, dev tooling, major upgrade needed: vitest 1.x with vite and tinypool (fix: vitest 5.x).
+  # Group C, fixable today without a major bump (npm audit fix, lockfile only; the 19 of groups A and B stay): next-auth 4.24.15 (CRITICAL GHSA-7rqj-j65f-68wh, production), brace-expansion,
+  # browserslist, cross-spawn, js-yaml, nanoid, source-map-js. NOT applied here because package-lock.json and
+  # package.json are edited by open PR #9 (fix/terraform-iam). Run `npm audit fix` once #9 is merged, then
+  # delete these entries (the gate warns about entries that match nothing).
+
+  # Group A
+  - id: GHSA-2464-fhr4-w9xw
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-2xp9-vwfh-vxw4
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-36qx-fr4f-26g5
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-6g55-p6wh-862q
+    tool: npm-audit
+    reason: "postcss: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-89xv-2m56-2m9x
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-8h8q-6873-q5fj
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-c4j6-fc7j-m34r
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-h25m-26qc-wcjf
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-m99w-x7hq-7vfj
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-mrhx-c7xc-m3w5
+    tool: npm-audit
+    reason: "zod: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-p293-qw3h-jr36
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-p3m5-59mp-jv5r
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-p9j2-gv94-2wf4
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-q4gf-8mx6-v5v3
+    tool: npm-audit
+    reason: "next: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-r28c-9q8g-f849
+    tool: npm-audit
+    reason: "postcss: production dependency, fix needs a major upgrade (next >=15.5.28, zod 4). Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+
+  # Group B
+  - id: GHSA-587h-7wmj-h5pm
+    tool: npm-audit
+    reason: "vite: devDependency vitest 1.x, fix needs vitest 5 major upgrade. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-5gmw-xhrv-c9v3
+    tool: npm-audit
+    reason: "tinypool: devDependency vitest 1.x, fix needs vitest 5 major upgrade. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-5xrq-8626-4rwp
+    tool: npm-audit
+    reason: "vitest: devDependency vitest 1.x, fix needs vitest 5 major upgrade. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-85c8-ppgw-ccpr
+    tool: npm-audit
+    reason: "tinypool: devDependency vitest 1.x, fix needs vitest 5 major upgrade. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+
+  # Group C
+  - id: GHSA-2883-xcg3-v3hh
+    tool: npm-audit
+    reason: "js-yaml: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-28wg-ghj8-5hjv
+    tool: npm-audit
+    reason: "nanoid: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-2v37-7h3g-55p8
+    tool: npm-audit
+    reason: "nanoid: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-3jxr-9vmj-r5cp
+    tool: npm-audit
+    reason: "brace-expansion: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-52cp-r559-cp3m
+    tool: npm-audit
+    reason: "js-yaml: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-5p4m-2wfm-xmqj
+    tool: npm-audit
+    reason: "js-yaml: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-68fv-2mgg-jv7q
+    tool: npm-audit
+    reason: "source-map-js: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-6j4f-fj2g-mc7p
+    tool: npm-audit
+    reason: "brace-expansion: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-73wf-gq98-2v4g
+    tool: npm-audit
+    reason: "browserslist: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-7rqj-j65f-68wh
+    tool: npm-audit
+    reason: "next-auth: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-c83g-rgw3-j3cx
+    tool: npm-audit
+    reason: "browserslist: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-ghv9-86vm-4v8m
+    tool: npm-audit
+    reason: "cross-spawn: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-m6qr-m48x-3xhh
+    tool: npm-audit
+    reason: "cross-spawn: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-mh99-v99m-4gvg
+    tool: npm-audit
+    reason: "brace-expansion: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-qhr7-859c-m2p7
+    tool: npm-audit
+    reason: "brace-expansion: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-rgw5-rvv9-x895
+    tool: npm-audit
+    reason: "brace-expansion: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-w3gc-668g-rf8f
+    tool: npm-audit
+    reason: "cross-spawn: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
+  - id: GHSA-xmf8-cvqr-rfgj
+    tool: npm-audit
+    reason: "next-auth: fixable by npm audit fix without a major bump, deferred until PR #9 (which edits package-lock.json) merges. Tracked in F1.12 follow-up"
+    owner: "@mercadoalex"
+    expires: 2027-01-31
