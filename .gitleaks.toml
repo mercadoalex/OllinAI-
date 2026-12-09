@@ -7,16 +7,16 @@
 # integrations/, .kiro/), which would hide a real secret pasted there. Those entries are removed:
 # with the default rules no finding appears in those directories.
 #
+# There is no .env.example on main, so no allowlist entry exists for it (an earlier version allowlisted
+# that path with no value, which would have hidden a real secret pasted into it). If one is added, list its
+# placeholder values here with condition = "AND" or keep them from looking like secrets.
+#
 # Each allowlist entry below names the file AND an exact fake value (condition = "AND"), so a real
 # secret added to the same file is still reported. Do not allowlist whole directories or generic patterns.
 title = "OllinAI gitleaks config"
 
 [extend]
 useDefault = true
-
-[[allowlists]]
-description = "Placeholder values in env example files"
-paths = ['''(^|/)\.env\.example$''']
 
 [[allowlists]]
 description = "Obvious fake 64-hex test keys (sequential or repeating hex), used only by unit tests"

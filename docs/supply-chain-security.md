@@ -17,6 +17,7 @@ locally because the host lacks `libelf` headers, so the Rust dependency update b
 | `cargo audit` | RustSec vulnerabilities in `agent/Cargo.lock`. Warnings (unmaintained, unsound) are printed, not gated | Yes | job `cargo-audit` |
 | Secret scan | gitleaks over the full history and the working tree, with `.gitleaks.toml` | Yes | job `secrets` |
 | Licenses | Lockfile licenses against `.github/license-allowlist.txt` | Yes | job `licenses` |
+| Rust licenses | `cargo deny` licenses, bans and sources for `agent/Cargo.lock`, policy in `agent/deny.toml` | Yes | job `cargo-deny` |
 | DCO | `Signed-off-by` on every commit of a pull request | Yes (PRs only) | job `dco`, `scripts/check-dco.sh` |
 | SBOM | CycloneDX JSON from `syft`, uploaded as a run artifact and attached to each published release | n/a | jobs `sbom`, `sbom-release` |
 | Expiring exceptions | A finding is tolerated only by an entry naming its id, reason, owner and expiry date | Yes | `.github/security-exceptions.yml`, `scripts/vuln_gate.py` |
@@ -30,7 +31,7 @@ change), published releases and manual dispatch. It does not use `pull_request_t
 `.gitleaks.toml` had an `[allowlist]` but no `[extend] useDefault = true`. Without it gitleaks runs with no rules.
 A seeded AWS key in `src/` was not reported with the old file (checked on 2026-12-09). The file now enables the
 default rules, drops the whole-directory allowlist entries (`docs/`, `integrations/`, `.kiro/`) and allowlists only
-three fake test keys, each by file and exact value. The `secrets-scan` job in `ci.yml` (unpinned
+three fake test keys, each by file and exact value. An earlier path-only allowlist entry for `.env.example` was removed: the file does not exist on `main`, and a path-only entry would hide a real secret pasted into it. The `secrets-scan` job in `ci.yml` (unpinned
 `gitleaks-action@v2`) moved here as "Secret scan (gitleaks)" with a pinned, checksum-verified binary. If branch
 protection requires `secrets-scan`, change it to the new job name.
 
@@ -43,7 +44,11 @@ are fixed, all expiring 2027-01-31:
 - Dev tooling, needs a major upgrade: `vitest` 1.x with `vite` and `tinypool`.
 - Fixable now with `npm audit fix` (no major bump), including `next-auth` (critical, production): deferred only
   because open PR #9 edits `package-lock.json` and `package.json`. Run `npm audit fix` after #9 merges and delete
-  the matching entries.
+  the matching entries. The fix was not made in this branch on purpose: `npm audit fix` rewrites exactly those two
+  files, so landing it here would conflict with #9 and force a lockfile rebase on an unrelated draft. No safe fix
+  avoids them. **The repository is not clean**: the gate is green on day one only because these 37 findings are
+  baselined, including 4 critical advisories in production code (`next`, `next-auth`), which stay exploitable until
+  the entries are removed. The entries expire on 2027-01-31 and turn the jobs red on that day.
 
 `agent/Cargo.lock` had 18 RustSec vulnerabilities (quinn-proto, quinn-udp, rustls, rustls-webpki, webpki-roots,
 serde_json, url). All were fixed with `cargo update`, so the cargo exception list is empty.
@@ -51,7 +56,7 @@ serde_json, url). All were fixed with `cargo update`, so the cargo exception lis
 ## Tool versions
 
 Versions and checksums are at the top of `supply-chain.yml`. Change a version and its checksum together.
-gitleaks, syft and cargo-audit are release binaries verified by SHA-256 with `scripts/install-verified.sh`.
+gitleaks, syft, cargo-audit (0.23.0, same version and hash as tlapix) and cargo-deny are release binaries verified by SHA-256 with `scripts/install-verified.sh`.
 gitleaks and syft hashes match the upstream `checksums.txt`. RustSec publishes no checksum file for cargo-audit,
 so its hash was taken from the release asset itself (trust on first use). Nothing is piped into a shell.
 
@@ -76,6 +81,10 @@ soon as the fix lands (the gate warns when an entry matches nothing).
 - No artifact signing or SLSA provenance. The SBOM is not signed.
 - `npm audit` and `cargo audit` see known advisories only. Malicious new releases are not detected.
 - The Rust agent is not built or tested in CI at all (no Rust job exists). Only its lockfile is audited.
-- DCO checks that the trailer matches the author or committer email. It does not verify identity.
+- DCO checks that the trailer matches the author or committer email. It does not verify identity. The bot exemption needs both an exact dependabot or renovate noreply author email and `noreply@github.com` as committer, but git metadata is free text, so someone who forges both still skips the check. Review and branch protection remain the control.
+- Releases are not gated on the scan. ``deploy.yml`` does not depend on `supply-chain.yml`, so a tag cut on a red `main` still ships. Branch protection on `main` (required status checks) is the only barrier, and it is a repository setting.
+- Exceptions are keyed by advisory id and tool, not by package or path. An entry written for a dev dependency also covers the same id if it later shows up in a production dependency. Name the package in `reason` and review entries when dependencies move.
 - License data comes from the lockfile. `busboy` and `streamsearch` have no license field there and are overridden
-  to MIT in the allowlist file after checking their `package.json`. Rust crate licenses are not checked.
+  to MIT in the allowlist file after checking their `package.json`. Rust crate licenses are checked by `cargo deny`
+  (`agent/deny.toml`); `agent/Cargo.toml` declares `publish = false` so the non-SPDX `license = "Proprietary"` of the
+  agent itself is treated as private.

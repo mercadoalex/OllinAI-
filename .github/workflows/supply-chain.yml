@@ -5,6 +5,7 @@
 #   cargo-audit   RustSec advisories for agent/Cargo.lock (vulnerabilities only; warnings are printed, not gated)
 #   secrets       gitleaks over the full git history and the working tree, with .gitleaks.toml
 #   licenses      npm dependencies against .github/license-allowlist.txt
+#   cargo-deny    licenses, bans and sources for agent/Cargo.lock (agent/deny.toml)
 #   dco           Signed-off-by on every commit of a pull request
 #   sbom          CycloneDX SBOM, uploaded as an artifact and attached to releases
 #
@@ -34,8 +35,10 @@ env:
   NODE_VERSION: "20" # same as ci.yml and deploy.yml
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
-  CARGO_AUDIT_VERSION: "0.22.1"
-  CARGO_AUDIT_SHA256: c32506f338bdcdaef5a17fb9f33abb6ecf9561324cfd34237fd335f9283a1eab # cargo-audit-x86_64-unknown-linux-musl-v0.22.1.tgz (rustsec publishes no checksum file; hash taken from the release asset on 2026-12-09)
+  CARGO_AUDIT_VERSION: "0.23.0"
+  CARGO_AUDIT_SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811 # cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz (computed at pin time, the release publishes no checksum; same version and hash as tlapix)
+  CARGO_DENY_VERSION: "0.22.3"
+  CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c # cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz (matches the published .sha256; same as tlapix)
   SYFT_VERSION: "1.57.2"
   SYFT_SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b # syft_1.57.2_linux_amd64.tar.gz
 
@@ -56,6 +59,7 @@ jobs:
           set -euo pipefail
           python3 scripts/tests/test_scripts.py
           bash scripts/tests/test-check-dco.sh
+          bash scripts/tests/test-install-verified.sh
 
       - name: Exceptions file is valid and none has expired
         run: python3 scripts/vuln_gate.py check
@@ -97,7 +101,7 @@ jobs:
       - name: Install cargo-audit (pinned release, verified checksum)
         run: |
           scripts/install-verified.sh \
-            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz" \
             "$CARGO_AUDIT_SHA256" cargo-audit
 
       - name: Audit agent/Cargo.lock
@@ -146,6 +150,31 @@ jobs:
 
       - name: npm dependencies against the allowlist
         run: python3 scripts/check-npm-licenses.py package-lock.json .github/license-allowlist.txt
+
+  cargo-deny:
+    name: cargo deny (agent licenses, bans, sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch tip on 2026-12-09, channel chosen by the toolchain input
+        with:
+          toolchain: stable
+
+      - name: Install cargo-deny (pinned release, verified checksum)
+        run: |
+          scripts/install-verified.sh \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            "$CARGO_DENY_SHA256" cargo-deny
+
+      - name: Agent crate
+        working-directory: agent
+        run: cargo-deny --manifest-path Cargo.toml --config deny.toml check --hide-inclusion-graph licenses bans sources
 
   dco:
     name: DCO sign-off
